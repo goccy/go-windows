@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 )
 
 func main() {
@@ -63,6 +64,16 @@ func run(command string, args []string) error {
 		// The exit code of a child, which it waits for.
 		err := exec.Command(os.Args[0], "exit", args[0]).Run()
 		fmt.Println(err)
+	case "unaligned":
+		// A read of memory at an address that is no multiple of its size.
+		numbers := [2]uint64{1 << 32, 2}
+		fmt.Printf("%#x\n", *(*uint64)(unsafe.Add(unsafe.Pointer(&numbers), 4)))
+	case "bare":
+		// A child that is given no environment.
+		child := exec.Command(os.Args[0], args...)
+		child.Env = []string{}
+		child.Stdout, child.Stderr = os.Stdout, os.Stderr
+		return child.Run()
 	case "get":
 		response, err := http.Get(args[0])
 		if err != nil {

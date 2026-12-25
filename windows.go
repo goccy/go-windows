@@ -9,6 +9,7 @@ package windows
 
 import (
 	"context"
+	"embed"
 	"errors"
 	"fmt"
 	"io"
@@ -147,14 +148,21 @@ func (image) Config() linux.ImageConfig {
 	return linux.ImageConfig{
 		Env: []string{
 			"PATH=/usr/bin", "HOME=/root", "LANG=C.UTF-8", "WINEPREFIX=/wine", "WINEDEBUG=-all",
-			// FEX need not order the memory accesses of x64 programs:
-			// their threads run on one processor, which sees its own
-			// accesses in their order.
-			"FEX_TSOENABLED=0",
 		},
 		WorkingDir: "/wine/drive_c",
 	}
 }
+
+// share is /usr/local/share of the machine, where FEX, which runs x64 programs,
+// looks for its configuration (fex-emu/Config.json). FEX takes it from the
+// environment too, but a program can start another without the variables.
+//
+// TSOEnabled is off: FEX need not order the memory accesses of x64 programs,
+// whose threads run on one processor, which sees its own accesses in their
+// order.
+//
+//go:embed fex-emu/Config.json
+var share embed.FS
 
 // openImage opens the embedded image once: machines share what is decompressed
 // of it, and a Snapshot is restored on the image it was taken on.
@@ -184,6 +192,7 @@ func (c Config) linuxConfig() (linux.Config, error) {
 			ExecTimeout:        c.Limits.ExecTimeout,
 			MaxExecOutputBytes: c.Limits.MaxExecOutputBytes,
 		},
+		Mounts: []linux.Mount{{Path: "/usr/local/share", FS: share, ReadOnly: true}},
 		CPU:    linux.CPUConfig{JIT: c.CPU.JIT, CodeMemoryBytes: c.CPU.CodeMemoryBytes, Count: 1},
 		System: c.System,
 	}

@@ -178,6 +178,20 @@ func TestCmdStartsTheProgramAsItSays(t *testing.T) {
 	}
 }
 
+// TestProgramWithoutEnvironment starts a program from one that gives it no
+// environment, as the shell of MSYS2 does: what the machine itself needs must
+// not be lost with it.
+func TestProgramWithoutEnvironment(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, windows.Config{})
+	for _, arch := range archs {
+		out, err := m.Command(program(arch), "bare", "unaligned").Output(t.Context())
+		if err != nil || string(out) != "0x200000001\n" {
+			t.Errorf("%s: %q, %v", arch, out, err)
+		}
+	}
+}
+
 func TestCmdTellsOutputAndExitCode(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t, windows.Config{})

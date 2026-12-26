@@ -32,7 +32,7 @@ func rawTerminal(fd int) (restore func(), err error) {
 	}
 	return func() {
 		if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), setTermios, uintptr(unsafe.Pointer(&saved))); errno != 0 {
-			fmt.Fprintln(os.Stderr, "go-windows: restoring the terminal:", errno)
+			fmt.Fprintln(os.Stderr, "gowindows: restoring the terminal:", errno)
 		}
 	}, nil
 }

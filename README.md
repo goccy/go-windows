@@ -11,8 +11,8 @@ nothing of the host but what the `Config` gives them.
 ## Tests for Windows, without Windows
 
 ```console
-$ go install github.com/goccy/go-windows/cmd/go-windows@latest
-$ GOOS=windows go test -exec "go-windows run -dir $PWD" ./...
+$ go install github.com/goccy/go-windows/cmd/gowindows@latest
+$ GOOS=windows go test -exec "gowindows run -dir $PWD" ./...
 ```
 
 `-dir` is what the tests see of the computer: here the module, so that they find
@@ -28,15 +28,15 @@ What passes in Wine is not certain to pass in Windows, nor the other way round.
 ## The command
 
 ```console
-$ go-windows run app.exe arg
-$ go-windows run -t cmd
-$ go-windows run -v ~/data:D: -allow example.com:443 -p 8080:80 app.exe
+$ gowindows run app.exe arg
+$ gowindows run -t cmd
+$ gowindows run -v ~/data:D: -allow example.com:443 -p 8080:80 app.exe
 ```
 
 The program has the command's standard input, output and error, and its exit code
 is the command's. It sees the files below `-dir`, by default the working
 directory, on drive `W:` under the paths they have on the host. A program that is
-not below it sees its own directory too, read-only. `go-windows run -h` lists the
+not below it sees its own directory too, read-only. `gowindows run -h` lists the
 flags.
 
 ## The package

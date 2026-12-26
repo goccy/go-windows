@@ -1,8 +1,8 @@
-// Command go-windows runs 64-bit Windows programs, for arm64 and x64, without
+// Command gowindows runs 64-bit Windows programs, for arm64 and x64, without
 // Windows.
 //
-//	go-windows run [flags] PROGRAM [ARG...]
-//	GOOS=windows go test -exec "go-windows run -dir $PWD" ./...
+//	gowindows run [flags] PROGRAM [ARG...]
+//	GOOS=windows go test -exec "gowindows run -dir $PWD" ./...
 //
 // PROGRAM is a program of this computer (app.exe), or one of the machine's
 // (cmd). It has this process's standard input, output and error, and its exit
@@ -37,7 +37,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 || os.Args[1] != "run" {
-		fmt.Fprintln(os.Stderr, "usage: go-windows run [flags] PROGRAM [ARG...]   run a Windows program (go-windows run -h for the flags)")
+		fmt.Fprintln(os.Stderr, "usage: gowindows run [flags] PROGRAM [ARG...]   run a Windows program (gowindows run -h for the flags)")
 		os.Exit(2)
 	}
 	os.Exit(run(os.Args[2:]))
@@ -52,7 +52,7 @@ func (l *list) Set(v string) error { *l = append(*l, v); return nil }
 // closing closes c as the command ends, and tells a failure on standard error.
 func closing(c io.Closer) {
 	if err := c.Close(); err != nil {
-		fmt.Fprintln(os.Stderr, "go-windows:", err)
+		fmt.Fprintln(os.Stderr, "gowindows:", err)
 	}
 }
 
@@ -63,7 +63,7 @@ const failed = 125
 const stopGrace = 10 * time.Second
 
 func run(args []string) int {
-	flags := flag.NewFlagSet("go-windows run", flag.ExitOnError)
+	flags := flag.NewFlagSet("gowindows run", flag.ExitOnError)
 	var publish, volumes, env, allow list
 	flags.Var(&publish, "p", "publish a port: [HOST:]HOSTPORT:PORT[/udp], on 127.0.0.1 unless HOST is given (repeatable)")
 	flags.Var(&volumes, "v", `mount a directory: HOSTDIR:PATH[:ro], where PATH is a drive (D:) or a directory (C:\data) (repeatable)`)
@@ -76,7 +76,7 @@ func run(args []string) int {
 	cpus := flags.Float64("cpus", 1, "how much of a processor the program may use, up to 1")
 	terminal := flags.Bool("t", false, "run the program on a console, for one that is used by hand")
 	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: go-windows run [flags] PROGRAM [ARG...]")
+		fmt.Fprintln(os.Stderr, "usage: gowindows run [flags] PROGRAM [ARG...]")
 		flags.PrintDefaults()
 	}
 	flags.Parse(args) //nolint:errcheck // flag.ExitOnError: Parse exits on an error
@@ -85,7 +85,7 @@ func run(args []string) int {
 		return 2
 	}
 	fail := func(err error) int {
-		fmt.Fprintln(os.Stderr, "go-windows:", err)
+		fmt.Fprintln(os.Stderr, "gowindows:", err)
 		return failed
 	}
 
@@ -169,7 +169,7 @@ func run(args []string) int {
 			return fail(err)
 		}
 		publishing = append(publishing, published)
-		fmt.Fprintf(os.Stderr, "go-windows: %s %s -> %s\n", p.network, published.Addr(), p.guest)
+		fmt.Fprintf(os.Stderr, "gowindows: %s %s -> %s\n", p.network, published.Addr(), p.guest)
 	}
 
 	program := m.Command(files.program, flags.Args()[1:]...)
@@ -225,7 +225,7 @@ func run(args []string) int {
 	defer cancel()
 	for _, published := range publishing {
 		if err := published.Shutdown(finish); err != nil {
-			fmt.Fprintf(os.Stderr, "go-windows: the published port %s: %v\n", published.Addr(), err)
+			fmt.Fprintf(os.Stderr, "gowindows: the published port %s: %v\n", published.Addr(), err)
 		}
 	}
 	var exit *windows.ExitError

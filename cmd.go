@@ -31,10 +31,11 @@ type Cmd struct {
 	Dir string
 
 	// Terminal, when set, runs the program on a console, as a program that
-	// is used by hand has. Its output and its errors then both come to
-	// Stdout, and its input does not end when Stdin does. Wine reads the
-	// keys as Windows does only while the program reads: an Enter or Ctrl-C
-	// typed when it does not is none.
+	// is used by hand has. Without it the program has a console that is not
+	// shown, as on a CI runner, and pipes. On the Terminal its output and its
+	// errors both come to Stdout, and its input does not end when Stdin does.
+	// Wine reads the keys as Windows does only while the program reads: an
+	// Enter or Ctrl-C typed when it does not is none.
 	Terminal *Terminal
 
 	// Stdin is the program's standard input. Nil is an empty input.
@@ -67,7 +68,11 @@ func (c *Cmd) prepare(ctx context.Context) error {
 			return err
 		}
 	}
-	c.cmd.Args = append([]string{wine}, c.Args...)
+	c.cmd.Args = []string{wine}
+	if c.Terminal == nil {
+		c.cmd.Args = append(c.cmd.Args, launcher)
+	}
+	c.cmd.Args = append(c.cmd.Args, c.Args...)
 	c.cmd.Env, c.cmd.Dir, c.cmd.Terminal = env, dir, c.Terminal
 	c.cmd.Stdin, c.cmd.Stdout, c.cmd.Stderr = c.Stdin, c.Stdout, c.Stderr
 	return nil

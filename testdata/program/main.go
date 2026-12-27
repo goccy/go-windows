@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unsafe"
 )
@@ -60,6 +61,20 @@ func run(command string, args []string) error {
 	case "wait":
 		fmt.Println("waiting")
 		time.Sleep(time.Hour)
+	case "streams":
+		// Whether there is a console, and whether the standard streams are
+		// pipes that take what Node.js asks of one.
+		kernel32 := syscall.NewLazyDLL("kernel32.dll")
+		codePage, _, _ := kernel32.NewProc("GetConsoleCP").Call()
+		fmt.Println("console", codePage != 0)
+		for _, file := range []*os.File{os.Stdin, os.Stdout, os.Stderr} {
+			mode := uint32(0) // PIPE_READMODE_BYTE | PIPE_WAIT
+			ok, _, _ := kernel32.NewProc("SetNamedPipeHandleState").Call(file.Fd(), uintptr(unsafe.Pointer(&mode)), 0, 0)
+			fmt.Println("pipe", ok != 0)
+		}
+	case "leave":
+		// A child that outlives this program.
+		return exec.Command(os.Args[0], args...).Start()
 	case "child":
 		// The exit code of a child, which it waits for.
 		err := exec.Command(os.Args[0], "exit", args[0]).Run()

@@ -26,6 +26,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -63,6 +64,10 @@ const failed = 125
 // stopGrace is how long a program gets to end after it was asked to.
 const stopGrace = 10 * time.Second
 
+// hostHasBasicBlockJIT is whether BasicBlockJIT takes effect on this host.
+// Elsewhere the machine's code is interpreted.
+const hostHasBasicBlockJIT = (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64")
+
 func run(args []string) int {
 	flags := flag.NewFlagSet("gowindows run", flag.ExitOnError)
 	var publish, volumes, env, allow list
@@ -73,8 +78,8 @@ func run(args []string) int {
 	shared := flags.String("dir", ".", "the directory whose files the program sees, on drive W:")
 	workdir := flags.String("w", "", `working directory, a Windows path (default: this one, or C:\ if it is not below -dir)`)
 	memory := flags.Uint64("m", windows.DefaultMemoryBytes>>20, "memory of the machine in MiB")
-	jit := flags.String("jit", "none", "compile the program's code to native code: none, basicblock (amd64 and arm64 Linux and macOS hosts) or region (arm64 ones)")
-	arch := flags.String("arch", "", "processor of the machine: arm64, which runs programs for arm64 and x64, or amd64, for x64 only (default: amd64 for an x64 PROGRAM of this computer with -jit basicblock, which is faster, otherwise arm64)")
+	jit := flags.String("jit", "basicblock", "how the program's code is compiled to native code: basicblock (on amd64 and arm64 Linux and macOS hosts), region (on arm64 ones) or none; it is interpreted with none and on other hosts")
+	arch := flags.String("arch", "", "processor of the machine: arm64, which runs programs for arm64 and x64, or amd64, for x64 only (default: amd64 for an x64 PROGRAM of this computer where basicblock compiles it, otherwise arm64)")
 	cpus := flags.Float64("cpus", 1, "how much of a processor the program may use, up to 1")
 	terminal := flags.Bool("t", false, "run the program on a console, for one that is used by hand")
 	flags.Usage = func() {
@@ -136,7 +141,7 @@ func run(args []string) int {
 	}
 	// Only BasicBlockJIT translates x64 code: without it FEX, on the arm64
 	// machine, is the faster one.
-	if *arch == "" && config.CPU.JIT == windows.BasicBlockJIT && isX64(files.file) {
+	if *arch == "" && config.CPU.JIT == windows.BasicBlockJIT && hostHasBasicBlockJIT && isX64(files.file) {
 		config.Architecture = windows.AMD64
 	}
 	if err := mount(files.shared, drivePath(files.shared), false); err != nil {

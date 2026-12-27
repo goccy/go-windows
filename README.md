@@ -39,7 +39,7 @@ binary with the package is about 210 MB.
 
 ```console
 $ go install github.com/goccy/go-windows/cmd/gowindows@latest
-$ gowindows run -jit basicblock app.exe arg
+$ gowindows run app.exe arg
 $ gowindows run -t cmd
 $ gowindows run -v ~/data:D: -allow example.com:443 -p 8080:80 app.exe
 ```
@@ -49,16 +49,16 @@ is the command's. It sees the files below `-dir`, by default the working
 directory, on drive `W:` under the paths they have on the host. A program that is
 not below it sees its own directory too, read-only.
 
-`-jit basicblock` compiles the program's code to native code, for which it maps
-executable memory into the process. It is off by default; without it programs
-compute many times slower.
+The program's code is compiled to native code, for which the command maps
+executable memory. `-jit none` interprets it instead, many times slower. In the
+package the JIT is off unless `Config.CPU` turns it on.
 
 `gowindows run -h` lists the flags.
 
 ### Tests for Windows
 
 ```console
-$ GOOS=windows go test -exec "gowindows run -dir $PWD -jit basicblock" ./...
+$ GOOS=windows go test -exec "gowindows run -dir $PWD" ./...
 ```
 
 `-dir` is what the tests see of the computer: here the module, so that they find
@@ -77,7 +77,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go install github.com/goccy/go-windows/cmd/gowindows@latest
-      - run: go test -exec "gowindows run -dir $PWD -jit basicblock" ./...
+      - run: go test -exec "gowindows run -dir $PWD" ./...
         env:
           GOOS: windows
 ```
@@ -142,16 +142,16 @@ Two builds of Wine are embedded, and a machine has one of them, on any host:
 | `AMD64`, `amd64` | x64 | go-linux itself |
 
 With `BasicBlockJIT`, x64 programs that run much code start faster on `AMD64`.
-Without it, x64 programs are slower there. So the command takes `amd64` when it
-is given an x64 program of the host and `-jit basicblock`, and `arm64` otherwise.
+Without it, x64 programs are slower there. So the command takes `amd64` for an
+x64 program of the host, unless its code is interpreted, and `arm64` otherwise.
 Use `-arch arm64` for an x64 program that starts programs for arm64, and
 `-arch amd64` for one that is named by its path in the machine
 (`-v ~/tools:T: 'T:\app.exe'`).
 
 ## Speed
 
-Whole `gowindows run -jit basicblock` commands with x64 programs, from the start
-of the machine to its end, on an Apple M5:
+Whole `gowindows run` commands with x64 programs, from the start of the machine
+to its end, on an Apple M5:
 
 | | `-arch arm64` | `-arch amd64` |
 |---|---:|---:|

@@ -24,9 +24,9 @@ func ReadSnapshot(r io.Reader) (*Snapshot, error) { return linux.ReadSnapshot(r)
 func (m *Machine) Snapshot(ctx context.Context) (*Snapshot, error) { return m.vm.Snapshot(ctx) }
 
 // Restore boots a machine that continues a Snapshot. The Config is the new
-// machine's own, except that Limits.MemoryBytes must be zero or the saved
-// machine's, and that Network may allow something only if the saved machine had
-// a network.
+// machine's own, except that Architecture must be the saved machine's, that
+// Limits.MemoryBytes must be zero or the saved machine's, and that Network may
+// allow something only if the saved machine had a network.
 func Restore(s *Snapshot, config Config) (*Machine, error) {
 	c, err := config.linuxConfig()
 	if err != nil {

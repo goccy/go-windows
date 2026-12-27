@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -148,6 +149,50 @@ func TestRunRunsGoTests(t *testing.T) {
 		}
 		if out, err := test("FAIL=1"); err == nil || !strings.Contains(out, "asked to fail") {
 			t.Errorf("%s: a test that fails: %v\n%s", arch, err, out)
+		}
+	}
+}
+
+// TestRunTakesTheMachineOfTheProgram tells the machines apart by a program for
+// arm64, which only one of them runs, and one for x64 by what FEX writes.
+func TestRunTakesTheMachineOfTheProgram(t *testing.T) {
+	t.Parallel()
+	programs := map[string]string{"arm64": buildProgram(t, "arm64"), "amd64": buildProgram(t, "amd64")}
+	for _, test := range []struct {
+		flags []string
+		arch  string // of the program
+		fails bool
+		fex   bool
+	}{
+		{[]string{"-jit", "basicblock"}, "arm64", false, false},
+		{[]string{"-jit", "basicblock"}, "amd64", false, false},
+		{nil, "amd64", false, true},
+		{[]string{"-jit", "basicblock", "-arch", "arm64"}, "amd64", false, true},
+		{[]string{"-arch", "amd64"}, "arm64", true, false},
+		{[]string{"-arch", "386"}, "amd64", true, false},
+	} {
+		cmd := command(t, slices.Concat([]string{"run"}, test.flags, []string{programs[test.arch], "both"})...)
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if failed := err != nil; failed != test.fails || !failed && string(out) != "to stdout\n" {
+			t.Errorf("%q, a program for %s: %q, %q, %v", test.flags, test.arch, out, &stderr, err)
+		}
+		if fex := !test.fails && stderr.String() != "to stderr\n"; fex != test.fex {
+			t.Errorf("%q, a program for %s: standard error is %q", test.flags, test.arch, &stderr)
+		}
+	}
+}
+
+func TestIsX64(t *testing.T) {
+	t.Parallel()
+	batch := filepath.Join(t.TempDir(), "a.bat")
+	if err := os.WriteFile(batch, []byte("@echo off\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]bool{buildProgram(t, "amd64"): true, buildProgram(t, "arm64"): false, batch: false, "": false} {
+		if got := isX64(file); got != want {
+			t.Errorf("%s: %t, want %t", file, got, want)
 		}
 	}
 }

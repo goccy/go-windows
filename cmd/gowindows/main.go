@@ -17,6 +17,7 @@ package main
 
 import (
 	"context"
+	"debug/pe"
 	"errors"
 	"flag"
 	"fmt"
@@ -73,6 +74,7 @@ func run(args []string) int {
 	workdir := flags.String("w", "", `working directory, a Windows path (default: this one, or C:\ if it is not below -dir)`)
 	memory := flags.Uint64("m", windows.DefaultMemoryBytes>>20, "memory of the machine in MiB")
 	jit := flags.String("jit", "none", "compile the program's code to native code: none, basicblock (amd64 and arm64 Linux and macOS hosts) or region (arm64 ones)")
+	arch := flags.String("arch", "", "processor of the machine: arm64, which runs programs for arm64 and x64, or amd64, for x64 only (default: amd64 for an x64 PROGRAM of this computer with -jit basicblock, which is faster, otherwise arm64)")
 	cpus := flags.Float64("cpus", 1, "how much of a processor the program may use, up to 1")
 	terminal := flags.Bool("t", false, "run the program on a console, for one that is used by hand")
 	flags.Usage = func() {
@@ -102,6 +104,12 @@ func run(args []string) int {
 	default:
 		return fail(fmt.Errorf("-jit %s: not one of none, basicblock, region", *jit))
 	}
+	switch a := windows.Architecture(*arch); a {
+	case "", windows.ARM64, windows.AMD64:
+		config.Architecture = a
+	default:
+		return fail(fmt.Errorf("-arch %s: not one of arm64, amd64", *arch))
+	}
 	for _, spec := range allow {
 		rule, err := allowRule(spec)
 		if err != nil {
@@ -125,6 +133,11 @@ func run(args []string) int {
 	files, err := locate(*shared, flags.Arg(0))
 	if err != nil {
 		return fail(err)
+	}
+	// Only BasicBlockJIT translates x64 code: without it FEX, on the arm64
+	// machine, is the faster one.
+	if *arch == "" && config.CPU.JIT == windows.BasicBlockJIT && isX64(files.file) {
+		config.Architecture = windows.AMD64
 	}
 	if err := mount(files.shared, drivePath(files.shared), false); err != nil {
 		return fail(err)
@@ -245,6 +258,9 @@ type files struct {
 	// shared is the host's directory the program sees, and programDir the
 	// one of the program's own file, if it is not below shared.
 	shared, programDir string
+	// file is the program's file on the host, empty for a program of the
+	// machine's.
+	file string
 	// program and workDir are the program and its working directory as the
 	// machine has them.
 	program, workDir string
@@ -291,12 +307,24 @@ func locate(shared, program string) (files, error) {
 	if err != nil {
 		return files{}, err
 	}
+	f.file = path
 	if in, ok := inShared(path); ok {
 		f.program = in
 	} else {
 		f.program, f.programDir = drivePath(path), filepath.Dir(path)
 	}
 	return f, nil
+}
+
+// isX64 reports whether a file is a program for x64. What cannot be read as a
+// program (a batch file, say) is none.
+func isX64(file string) bool {
+	program, err := pe.Open(file)
+	if err != nil {
+		return false
+	}
+	defer program.Close() //nolint:errcheck // it was only read
+	return program.Machine == pe.IMAGE_FILE_MACHINE_AMD64
 }
 
 // drivePath is the path on drive W: of an absolute path of the host. A drive of

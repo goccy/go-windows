@@ -185,6 +185,20 @@ that has Wine running already.
   `Cmd.Terminal`), an Enter or Ctrl-C counts only while the program reads its
   input.
 
+## The binaries in this repository
+
+`winlaunch/*/winlaunch.exe` start the programs in the machine. They are built
+from [cmd/winlaunch](cmd/winlaunch/main.go), and the same source gives the same
+bytes on every host. To see that they are what the source gives, as CI does:
+
+```console
+$ make generate
+$ git status --short   # tells nothing
+```
+
+The images of Wine are not in this repository but in go-wine-bundle, which tells
+how to verify them.
+
 ## License
 
 The code of this repository is under the [MIT license](LICENSE). What a program

@@ -187,11 +187,11 @@ func (i image) Config() linux.ImageConfig {
 var share embed.FS
 
 // launchers has cmd/winlaunch, which starts the programs that have no Terminal,
-// for each processor of a machine. The build is reproducible, and CI makes it
-// again to compare.
+// for each processor of a machine. "make generate" builds them: the same source
+// gives the same bytes, which CI compares.
 //
-//go:generate env GOTOOLCHAIN=go1.25.12 CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o winlaunch/arm64/winlaunch.exe ./cmd/winlaunch
-//go:generate env GOTOOLCHAIN=go1.25.12 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o winlaunch/amd64/winlaunch.exe ./cmd/winlaunch
+//go:generate env GOTOOLCHAIN=go1.25.12 GOFLAGS= GOEXPERIMENT= CGO_ENABLED=0 GOOS=windows GOARCH=arm64 GOARM64=v8.0 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o winlaunch/arm64/winlaunch.exe ./cmd/winlaunch
+//go:generate env GOTOOLCHAIN=go1.25.12 GOFLAGS= GOEXPERIMENT= CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o winlaunch/amd64/winlaunch.exe ./cmd/winlaunch
 //go:embed winlaunch
 var launchers embed.FS
 

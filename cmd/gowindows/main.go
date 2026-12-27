@@ -3,6 +3,7 @@
 //
 //	gowindows run [flags] PROGRAM [ARG...]
 //	GOOS=windows go test -exec "gowindows run -dir $PWD" ./...
+//	gowindows version
 //
 // PROGRAM is a program of this computer (app.exe), or one of the machine's
 // (cmd). It has this process's standard input, output and error, and its exit
@@ -38,11 +39,24 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 || os.Args[1] != "run" {
-		fmt.Fprintln(os.Stderr, "usage: gowindows run [flags] PROGRAM [ARG...]   run a Windows program (gowindows run -h for the flags)")
-		os.Exit(2)
+	if len(os.Args) < 2 {
+		usage()
 	}
-	os.Exit(run(os.Args[2:]))
+	switch os.Args[1] {
+	case "run":
+		os.Exit(run(os.Args[2:]))
+	case "version":
+		os.Exit(printVersion())
+	default:
+		usage()
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, `usage:
+  gowindows run [flags] PROGRAM [ARG...]   run a Windows program (gowindows run -h for the flags)
+  gowindows version                        print gowindows' version`)
+	os.Exit(2)
 }
 
 // list is a flag that may be given several times.

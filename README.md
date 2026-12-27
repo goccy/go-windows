@@ -39,6 +39,23 @@ directory, on drive `W:` under the paths they have on the host. A program that i
 not below it sees its own directory too, read-only. `gowindows run -h` lists the
 flags.
 
+## The machine's processor
+
+Two builds of Wine are embedded, and a machine has one of them, on any host:
+
+| `Config.Architecture`, `-arch` | runs programs for | code for x64 is run by |
+|---|---|---|
+| `ARM64`, `arm64` (the default) | arm64 and x64 | FEX, an emulator in the machine |
+| `AMD64`, `amd64` | x64 | go-linux itself |
+
+With `BasicBlockJIT`, x64 programs that run much code start faster on `AMD64`:
+PowerShell 7 took 5.5 seconds instead of 17 (Apple M5). Small ones take about as
+long on either. Without it, x64 programs are slower on `AMD64`. So the command
+takes `amd64` when it is given an x64 program of the host and `-jit basicblock`,
+and `arm64` otherwise. Use `-arch arm64` for an x64 program that starts programs
+for arm64, and `-arch amd64` for one that is named by its path in the machine
+(`-v ~/tools:T: 'T:\app.exe'`).
+
 ## The package
 
 ```go
@@ -81,7 +98,7 @@ The API is that of go-linux: `Config`, `Mount`, `NetworkConfig`, `Cmd`, `FS`,
 does not have is
 
 - the choice of an image and what belongs to it (`Entrypoint`, health checks):
-  the image is always the embedded Wine;
+  the image is always an embedded Wine;
 - the choice of a user: the programs run as the one the `C:` drive belongs to;
 - more than one processor: threads that take turns on one are what gives x64
   programs the memory order they expect. Several machines run at once on several
@@ -99,7 +116,8 @@ run restores a machine that has Wine running already.
 - Nothing is shown and no sound is played. Programs can make windows, get their
   messages and draw into bitmaps.
 - An exit code has 8 bits: of `0xC0000005`, 5 is told.
-- An x64 program's standard error begins with a line of FEX, which runs it.
+- On an `ARM64` machine, an x64 program's standard error begins with a line of
+  FEX, which runs it.
 - `TEMP` and `TMP` cannot be set.
 - A program that is run without a console gets no Ctrl-C. On one (`-t`,
   `Cmd.Terminal`), an Enter or Ctrl-C counts only while the program reads its

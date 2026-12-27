@@ -36,15 +36,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-latest
-          - runner: ubuntu-24.04-arm
-          - runner: macos-latest
-          # The host commits all of a machine's memory there: fewer at once.
-          - runner: windows-latest
-            flags: -p 1 -parallel 2
-          - runner: windows-11-arm
-            flags: -p 1 -parallel 2
+        # Not on Windows, which runs Windows programs itself.
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -52,4 +45,4 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go test -v -timeout 30m ${{ matrix.flags }} ./...
+      - run: go test -v -timeout 30m ./...

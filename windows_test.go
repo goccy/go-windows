@@ -26,8 +26,24 @@ import (
 	windows "github.com/goccy/go-windows"
 )
 
-// The processors the Windows programs of the tests are for.
-var archs = []string{"arm64", "amd64"}
+// machines are the processors of the tests' machines, each with those its
+// programs may be for.
+var machines = map[windows.Architecture][]string{
+	windows.ARM64: {"arm64", "amd64"},
+	windows.AMD64: {"amd64"},
+}
+
+// onEachMachine runs a test for each processor of a machine, with the
+// processors of the programs it is to run there.
+func onEachMachine(t *testing.T, test func(t *testing.T, machine windows.Architecture, archs []string)) {
+	t.Parallel()
+	for machine, archs := range machines {
+		t.Run(string(machine), func(t *testing.T) {
+			t.Parallel()
+			test(t, machine, archs)
+		})
+	}
+}
 
 // programs is a directory with testdata/program and the program wine-image
 // tests its image with, for each processor.
@@ -46,7 +62,7 @@ func TestMain(m *testing.M) {
 		}()
 		programs = dir
 		var wg sync.WaitGroup
-		for _, arch := range archs {
+		for _, arch := range machines[windows.ARM64] {
 			for name, pkg := range map[string]string{"program": "./testdata/program", "probe": "github.com/goccy/wine-image/cmd/probe"} {
 				wg.Go(func() {
 					build := exec.Command("go", "build", "-o", filepath.Join(dir, name+"-"+arch+".exe"), pkg)
@@ -63,8 +79,9 @@ func TestMain(m *testing.M) {
 }
 
 // newMachine is a machine that has programs on drive P:.
-func newMachine(t *testing.T, config windows.Config) *windows.Machine {
+func newMachine(t *testing.T, machine windows.Architecture, config windows.Config) *windows.Machine {
 	t.Helper()
+	config.Architecture = machine
 	config.Mounts = append(config.Mounts, hostDir(t, `P:\`, programs, true))
 	// The JIT is for hosts that have it.
 	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64") {
@@ -120,9 +137,10 @@ func describe(t *testing.T, cmd *windows.Cmd) description {
 
 // TestWindowsAPIs runs the program wine-image tests its image with: the
 // registry, files, COM, windows, drawing and TLS.
-func TestWindowsAPIs(t *testing.T) {
-	t.Parallel()
-	m := newMachine(t, windows.Config{})
+func TestWindowsAPIs(t *testing.T) { onEachMachine(t, testWindowsAPIs) }
+
+func testWindowsAPIs(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
 	for _, arch := range archs {
 		out, err := m.Command(`P:\probe-` + arch + `.exe`).CombinedOutput(t.Context())
 		t.Logf("%s\n%s", arch, out)
@@ -133,12 +151,15 @@ func TestWindowsAPIs(t *testing.T) {
 }
 
 func TestCmdStartsTheProgramAsItSays(t *testing.T) {
-	t.Parallel()
+	onEachMachine(t, testCmdStartsTheProgramAsItSays)
+}
+
+func testCmdStartsTheProgramAsItSays(t *testing.T, machine windows.Architecture, archs []string) {
 	work := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(work, "Sub", "日本語"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	m := newMachine(t, windows.Config{
+	m := newMachine(t, machine, windows.Config{
 		Mounts:  []windows.Mount{hostDir(t, "W:", work, false), hostDir(t, `C:\work`, work, false)},
 		Process: windows.ProcessConfig{Env: []string{"FROM=config", "KEPT=yes"}, WorkDir: `w:\sub`},
 	})
@@ -163,14 +184,14 @@ func TestCmdStartsTheProgramAsItSays(t *testing.T) {
 		}
 	}
 	for dir, want := range map[string]string{`C:\`: `C:\`, `W:\`: `W:\`, `c:\WORK\SUB\日本語`: `C:\work\Sub\日本語`, `C:\Windows`: `C:\windows`} {
-		cmd := m.Command(program("arm64"), "describe")
+		cmd := m.Command(program(archs[0]), "describe")
 		cmd.Dir = dir
 		if d := describe(t, cmd); !strings.EqualFold(d.Dir, want) {
 			t.Errorf("Dir %s: the working directory is %s, want %s", dir, d.Dir, want)
 		}
 	}
 	for _, dir := range []string{"sub", `W:\missing`, `C:\windows\win.ini`} {
-		cmd := m.Command(program("arm64"), "describe")
+		cmd := m.Command(program(archs[0]), "describe")
 		cmd.Dir = dir
 		if err := cmd.Run(t.Context()); err == nil {
 			t.Errorf("Dir %s: no error", dir)
@@ -181,9 +202,10 @@ func TestCmdStartsTheProgramAsItSays(t *testing.T) {
 // TestProgramWithoutEnvironment starts a program from one that gives it no
 // environment, as the shell of MSYS2 does: what the machine itself needs must
 // not be lost with it.
-func TestProgramWithoutEnvironment(t *testing.T) {
-	t.Parallel()
-	m := newMachine(t, windows.Config{})
+func TestProgramWithoutEnvironment(t *testing.T) { onEachMachine(t, testProgramWithoutEnvironment) }
+
+func testProgramWithoutEnvironment(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
 	for _, arch := range archs {
 		out, err := m.Command(program(arch), "bare", "unaligned").Output(t.Context())
 		if err != nil || string(out) != "0x200000001\n" {
@@ -192,9 +214,10 @@ func TestProgramWithoutEnvironment(t *testing.T) {
 	}
 }
 
-func TestCmdTellsOutputAndExitCode(t *testing.T) {
-	t.Parallel()
-	m := newMachine(t, windows.Config{})
+func TestCmdTellsOutputAndExitCode(t *testing.T) { onEachMachine(t, testCmdTellsOutputAndExitCode) }
+
+func testCmdTellsOutputAndExitCode(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
 	for _, arch := range archs {
 		for _, code := range []int{0, 1, 3, 255} {
 			err := m.Command(program(arch), "exit", fmt.Sprint(code)).Run(t.Context())
@@ -228,10 +251,11 @@ func TestCmdTellsOutputAndExitCode(t *testing.T) {
 	}
 }
 
-func TestCmdPipes(t *testing.T) {
-	t.Parallel()
-	m := newMachine(t, windows.Config{})
-	cmd := m.Command(program("arm64"), "cat")
+func TestCmdPipes(t *testing.T) { onEachMachine(t, testCmdPipes) }
+
+func testCmdPipes(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
+	cmd := m.Command(program(archs[0]), "cat")
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -266,9 +290,10 @@ func TestCmdPipes(t *testing.T) {
 	}
 }
 
-func TestCmdIsEnded(t *testing.T) {
-	t.Parallel()
-	m := newMachine(t, windows.Config{})
+func TestCmdIsEnded(t *testing.T) { onEachMachine(t, testCmdIsEnded) }
+
+func testCmdIsEnded(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
 	for _, arch := range archs {
 		for name, end := range map[string]func(cmd *windows.Cmd) error{
 			"SIGTERM": func(cmd *windows.Cmd) error { return errors.Join(cmd.Signal(windows.SIGTERM), cmd.Wait()) },
@@ -301,9 +326,10 @@ func TestCmdIsEnded(t *testing.T) {
 	}
 }
 
-func TestLimits(t *testing.T) {
-	t.Parallel()
-	m := newMachine(t, windows.Config{Limits: windows.Limits{MaxExecOutputBytes: 1000, CPUs: 0.9}})
+func TestLimits(t *testing.T) { onEachMachine(t, testLimits) }
+
+func testLimits(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{Limits: windows.Limits{MaxExecOutputBytes: 1000, CPUs: 0.9}})
 	if result, err := m.Exec(t.Context(), "cmd", "/c", `dir C:\windows\system32`); !errors.Is(err, windows.ErrOutputLimit) || len(result.Stdout) > 1000 {
 		t.Errorf("%d bytes, %v, want ErrOutputLimit", len(result.Stdout), err)
 	}
@@ -311,7 +337,7 @@ func TestLimits(t *testing.T) {
 		t.Errorf("%+v, %v", result, err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	cmd := m.Command(program("arm64"), "wait")
+	cmd := m.Command(program(archs[0]), "wait")
 	cmd.Stdout = writer(func(p []byte) { cancel() })
 	if err := cmd.Run(ctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("%v, want context.Canceled", err)
@@ -325,15 +351,16 @@ type writer func(p []byte)
 
 func (w writer) Write(p []byte) (int, error) { w(p); return len(p), nil }
 
-func TestMountsShowTheHostsFiles(t *testing.T) {
-	t.Parallel()
+func TestMountsShowTheHostsFiles(t *testing.T) { onEachMachine(t, testMountsShowTheHostsFiles) }
+
+func testMountsShowTheHostsFiles(t *testing.T, machine windows.Architecture, archs []string) {
 	rw, ro := t.TempDir(), t.TempDir()
 	for _, dir := range []string{rw, ro} {
 		if err := os.WriteFile(filepath.Join(dir, "File.txt"), []byte("of the host"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	m := newMachine(t, windows.Config{Mounts: []windows.Mount{hostDir(t, `W:\`, rw, false), hostDir(t, `C:\data\ro`, ro, true)}})
+	m := newMachine(t, machine, windows.Config{Mounts: []windows.Mount{hostDir(t, `W:\`, rw, false), hostDir(t, `C:\data\ro`, ro, true)}})
 	for _, arch := range archs {
 		for _, path := range []string{`W:\FILE.TXT`, `c:/Data/RO/file.txt`} {
 			if out, err := m.Command(program(arch), "read", path).Output(t.Context()); err != nil || string(out) != "of the host" {
@@ -360,9 +387,10 @@ func TestMountsShowTheHostsFiles(t *testing.T) {
 	}
 }
 
-func TestFSIsTheProgramsFileSystem(t *testing.T) {
-	t.Parallel()
-	m := newMachine(t, windows.Config{})
+func TestFSIsTheProgramsFileSystem(t *testing.T) { onEachMachine(t, testFSIsTheProgramsFileSystem) }
+
+func testFSIsTheProgramsFileSystem(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
 	fsys, err := m.FS(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -389,10 +417,10 @@ func TestFSIsTheProgramsFileSystem(t *testing.T) {
 	if err := fsys.WriteFile("c:/dir/Name.txt", []byte("one"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := m.Command(program("arm64"), "read", `C:\DIR\name.TXT`).Output(t.Context()); err != nil || string(out) != "one" {
+	if out, err := m.Command(program(archs[0]), "read", `C:\DIR\name.TXT`).Output(t.Context()); err != nil || string(out) != "one" {
 		t.Errorf("the program read %q, %v", out, err)
 	}
-	if err := m.Command(program("arm64"), "write", `C:\dir\second`, "two").Run(t.Context()); err != nil {
+	if err := m.Command(program(archs[0]), "write", `C:\dir\second`, "two").Run(t.Context()); err != nil {
 		t.Error(err)
 	}
 	if data, err := fsys.ReadFile("C:/DIR/SECOND"); err != nil || string(data) != "two" {
@@ -420,9 +448,10 @@ func TestFSIsTheProgramsFileSystem(t *testing.T) {
 	}
 }
 
-func TestCopyArchives(t *testing.T) {
-	t.Parallel()
-	m := newMachine(t, windows.Config{})
+func TestCopyArchives(t *testing.T) { onEachMachine(t, testCopyArchives) }
+
+func testCopyArchives(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
 	var archive bytes.Buffer
 	w := tar.NewWriter(&archive)
 	if err := w.WriteHeader(&tar.Header{Name: "in/file", Mode: 0o644, Size: 3}); err != nil {
@@ -437,7 +466,7 @@ func TestCopyArchives(t *testing.T) {
 	if err := m.CopyTo(t.Context(), `C:\USERS\made`, &archive); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := m.Command(program("arm64"), "read", `C:\users\made\in\file`).Output(t.Context()); err != nil || string(out) != "abc" {
+	if out, err := m.Command(program(archs[0]), "read", `C:\users\made\in\file`).Output(t.Context()); err != nil || string(out) != "abc" {
 		t.Errorf("the program read %q, %v", out, err)
 	}
 	var copied bytes.Buffer
@@ -464,8 +493,9 @@ func TestCopyArchives(t *testing.T) {
 	}
 }
 
-func TestNetwork(t *testing.T) {
-	t.Parallel()
+func TestNetwork(t *testing.T) { onEachMachine(t, testNetwork) }
+
+func testNetwork(t *testing.T, machine windows.Architecture, archs []string) {
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		io.WriteString(w, "from the host") //nolint:errcheck // the client tells
 	})}
@@ -475,7 +505,7 @@ func TestNetwork(t *testing.T) {
 	}
 	go server.Serve(listener) //nolint:errcheck // ends with Close
 	defer server.Close()      //nolint:errcheck // the test has ended
-	m := newMachine(t, windows.Config{Network: windows.NetworkConfig{
+	m := newMachine(t, machine, windows.Config{Network: windows.NetworkConfig{
 		Allow: []*net.AllowPolicy{net.Allow("203.0.113.7").Port(80)},
 		Connect: func(ctx context.Context, to net.Destination) (stdnet.Conn, error) {
 			var d stdnet.Dialer
@@ -492,9 +522,10 @@ func TestNetwork(t *testing.T) {
 	}
 }
 
-func TestPublish(t *testing.T) {
-	t.Parallel()
-	m := newMachine(t, windows.Config{})
+func TestPublish(t *testing.T) { onEachMachine(t, testPublish) }
+
+func testPublish(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
 	for i, arch := range archs {
 		address := fmt.Sprintf("127.0.0.1:%d", 8080+i)
 		cmd := m.Command(program(arch), "serve", address)
@@ -524,9 +555,10 @@ func TestPublish(t *testing.T) {
 	}
 }
 
-func TestTerminal(t *testing.T) {
-	t.Parallel()
-	m := newMachine(t, windows.Config{})
+func TestTerminal(t *testing.T) { onEachMachine(t, testTerminal) }
+
+func testTerminal(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
 	for _, arch := range archs {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
@@ -559,19 +591,30 @@ func TestTerminal(t *testing.T) {
 	}
 }
 
-func TestSnapshotRestores(t *testing.T) {
-	t.Parallel()
-	m := newMachine(t, windows.Config{})
-	if err := m.Command(program("arm64"), "write", `C:\kept`, "in the snapshot").Run(t.Context()); err != nil {
+func TestUnknownArchitecture(t *testing.T) {
+	if m, err := windows.New(windows.Config{Architecture: "386"}); err == nil {
+		t.Error("a machine for 386", m.Close())
+	}
+}
+
+func TestSnapshotRestores(t *testing.T) { onEachMachine(t, testSnapshotRestores) }
+
+func testSnapshotRestores(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
+	if err := m.Command(program(archs[0]), "write", `C:\kept`, "in the snapshot").Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	s, err := m.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
+	other := map[windows.Architecture]windows.Architecture{windows.ARM64: windows.AMD64, windows.AMD64: windows.ARM64}[machine]
+	if m, err := windows.Restore(s, windows.Config{Architecture: other}); err == nil {
+		t.Errorf("restored as %s: %v", other, m.Close())
+	}
 	for range 2 {
 		start := time.Now()
-		restored, err := windows.Restore(s, windows.Config{Mounts: []windows.Mount{hostDir(t, `P:\`, programs, true)}})
+		restored, err := windows.Restore(s, windows.Config{Architecture: machine, Mounts: []windows.Mount{hostDir(t, `P:\`, programs, true)}})
 		if err != nil {
 			t.Fatal(err)
 		}

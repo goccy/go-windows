@@ -3,8 +3,9 @@
 // (github.com/goccy/go-linux), with nothing of the host visible to them but
 // what the Config grants.
 //
-// The API is go-linux's, without the choice of an image: the machine always
-// has the Wine that is embedded in this package. Paths are Windows paths.
+// The API is go-linux's, without the choice of an image: a machine has the Wine
+// for its Config.Architecture, which is embedded in this package. Paths are
+// Windows paths.
 package windows
 
 import (
@@ -20,7 +21,8 @@ import (
 	"time"
 
 	linux "github.com/goccy/go-linux"
-	winebundle "github.com/goccy/go-wine-bundle"
+	"github.com/goccy/go-wine-bundle/amd64"
+	"github.com/goccy/go-wine-bundle/arm64"
 )
 
 // Config configures a machine. The zero value is a machine that can do nothing
@@ -29,6 +31,9 @@ import (
 // Mounts and Network are the only ways a machine reaches outside itself, each
 // as far as it is given.
 type Config struct {
+	// Architecture is the processor of the machine, on any host. The zero
+	// value is ARM64.
+	Architecture Architecture
 	// Mounts are the host file systems the programs see. Without any,
 	// the machine has no access to the host's files.
 	Mounts []Mount
@@ -95,6 +100,8 @@ type CPUConfig struct {
 
 // What is the same for a machine of go-linux.
 type (
+	// Architecture is the processor of a machine.
+	Architecture = linux.Architecture
 	// JIT is how a machine's code is compiled to native code of the host.
 	JIT = linux.JIT
 	// SystemConfig is how a machine's system is set up when it boots.
@@ -109,6 +116,17 @@ type (
 	// Signal is a Linux signal. To a Windows program SIGTERM and SIGKILL
 	// are both the end; it is told of none.
 	Signal = linux.Signal
+)
+
+// The processors a machine may have.
+const (
+	// ARM64 runs programs for arm64, and programs for x64 through FEX, an
+	// emulator in the machine.
+	ARM64 = linux.ARM64
+	// AMD64 runs programs for x64 only. With BasicBlockJIT, which translates
+	// their code itself, those that run much code start faster than on ARM64;
+	// without it they are slower.
+	AMD64 = linux.AMD64
 )
 
 // The ways to run the machine's code: go-linux's.
@@ -139,13 +157,15 @@ var (
 // wine is the program that runs a Windows program, and its arguments.
 const wine = "/usr/bin/wine"
 
-// image is the embedded Wine as go-linux takes it.
+// image is an embedded Wine as go-linux takes it.
 type image struct {
 	*io.SectionReader
+	architecture Architecture
 }
 
-func (image) Config() linux.ImageConfig {
+func (i image) Config() linux.ImageConfig {
 	return linux.ImageConfig{
+		Architecture: i.architecture,
 		Env: []string{
 			"PATH=/usr/bin", "HOME=/root", "LANG=C.UTF-8", "WINEPREFIX=/wine", "WINEDEBUG=-all",
 		},
@@ -153,9 +173,10 @@ func (image) Config() linux.ImageConfig {
 	}
 }
 
-// share is /usr/local/share of the machine, where FEX, which runs x64 programs,
-// looks for its configuration (fex-emu/Config.json). FEX takes it from the
-// environment too, but a program can start another without the variables.
+// share is /usr/local/share of an ARM64 machine, where FEX, which runs x64
+// programs there, looks for its configuration (fex-emu/Config.json). FEX takes
+// it from the environment too, but a program can start another without the
+// variables.
 //
 // TSOEnabled is off: FEX need not order the memory accesses of x64 programs,
 // whose threads run on one processor, which sees its own accesses in their
@@ -164,16 +185,24 @@ func (image) Config() linux.ImageConfig {
 //go:embed fex-emu/Config.json
 var share embed.FS
 
-// openImage opens the embedded image once: machines share what is decompressed
-// of it, and a Snapshot is restored on the image it was taken on.
-var openImage = sync.OnceValues(func() (image, error) {
-	reader, err := winebundle.Open()
-	return image{reader}, err
-})
+// images open the embedded images, each once: machines share what is
+// decompressed of one, and a Snapshot is restored on the image it was taken on.
+var images = map[Architecture]func() (*io.SectionReader, error){
+	ARM64: sync.OnceValues(arm64.Open),
+	AMD64: sync.OnceValues(amd64.Open),
+}
 
 // linuxConfig is the Config of go-linux for a machine.
 func (c Config) linuxConfig() (linux.Config, error) {
-	image, err := openImage()
+	architecture := c.Architecture
+	if architecture == "" {
+		architecture = ARM64
+	}
+	open, ok := images[architecture]
+	if !ok {
+		return linux.Config{}, fmt.Errorf("windows: Architecture %q is not one of %s and %s", architecture, ARM64, AMD64)
+	}
+	reader, err := open()
 	if err != nil {
 		return linux.Config{}, fmt.Errorf("windows: the embedded image: %w", err)
 	}
@@ -184,7 +213,7 @@ func (c Config) linuxConfig() (linux.Config, error) {
 		return linux.Config{}, err
 	}
 	config := linux.Config{
-		Image:   image,
+		Image:   image{reader, architecture},
 		Network: c.Network,
 		Limits: linux.Limits{
 			MemoryBytes:        c.Limits.MemoryBytes,
@@ -192,9 +221,11 @@ func (c Config) linuxConfig() (linux.Config, error) {
 			ExecTimeout:        c.Limits.ExecTimeout,
 			MaxExecOutputBytes: c.Limits.MaxExecOutputBytes,
 		},
-		Mounts: []linux.Mount{{Path: "/usr/local/share", FS: share, ReadOnly: true}},
 		CPU:    linux.CPUConfig{JIT: c.CPU.JIT, CodeMemoryBytes: c.CPU.CodeMemoryBytes, Count: 1},
 		System: c.System,
+	}
+	if architecture == ARM64 {
+		config.Mounts = append(config.Mounts, linux.Mount{Path: "/usr/local/share", FS: share, ReadOnly: true})
 	}
 	for _, m := range c.Mounts {
 		p, err := parsePath(m.Path)

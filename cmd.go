@@ -16,8 +16,8 @@ import (
 //
 // An exit code has 8 bits, as Linux's have: of a larger one, not all is told.
 // A program that cannot be found is one that ends with exit code 1 and says so.
-// Beside what an x64 program writes to its standard error is a line of FEX's,
-// which runs it, at its start.
+// Beside what an x64 program writes to its standard error is, on an ARM64
+// machine, a line of FEX's, which runs it, at its start.
 type Cmd struct {
 	m   *Machine
 	cmd *linux.Cmd

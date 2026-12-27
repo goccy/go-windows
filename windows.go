@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	stdnet "net"
 	"strings"
 	"sync"
@@ -185,6 +186,21 @@ func (i image) Config() linux.ImageConfig {
 //go:embed fex-emu/Config.json
 var share embed.FS
 
+// launchers has cmd/winlaunch, which starts the programs that have no Terminal,
+// for each processor of a machine. The build is reproducible, and CI makes it
+// again to compare.
+//
+//go:generate env GOTOOLCHAIN=go1.25.12 CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o winlaunch/arm64/winlaunch.exe ./cmd/winlaunch
+//go:generate env GOTOOLCHAIN=go1.25.12 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o winlaunch/amd64/winlaunch.exe ./cmd/winlaunch
+//go:embed winlaunch
+var launchers embed.FS
+
+// launcherDir is where a machine has its launcher, and launcher the program.
+const (
+	launcherDir = "/usr/local/lib/go-windows"
+	launcher    = launcherDir + "/winlaunch.exe"
+)
+
 // images open the embedded images, each once: machines share what is
 // decompressed of one, and a Snapshot is restored on the image it was taken on.
 var images = map[Architecture]func() (*io.SectionReader, error){
@@ -212,6 +228,10 @@ func (c Config) linuxConfig() (linux.Config, error) {
 	if _, err := wineEnv(c.Process.Env); err != nil {
 		return linux.Config{}, err
 	}
+	launcherFS, err := fs.Sub(launchers, "winlaunch/"+string(architecture))
+	if err != nil {
+		return linux.Config{}, err
+	}
 	config := linux.Config{
 		Image:   image{reader, architecture},
 		Network: c.Network,
@@ -221,6 +241,7 @@ func (c Config) linuxConfig() (linux.Config, error) {
 			ExecTimeout:        c.Limits.ExecTimeout,
 			MaxExecOutputBytes: c.Limits.MaxExecOutputBytes,
 		},
+		Mounts: []linux.Mount{{Path: launcherDir, FS: launcherFS, ReadOnly: true}},
 		CPU:    linux.CPUConfig{JIT: c.CPU.JIT, CodeMemoryBytes: c.CPU.CodeMemoryBytes, Count: 1},
 		System: c.System,
 	}

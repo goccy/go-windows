@@ -31,6 +31,8 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
       - run: go mod tidy -diff
+      # The committed launchers are what their source builds.
+      - run: go generate . && git diff --exit-code
 
   test:
     strategy:

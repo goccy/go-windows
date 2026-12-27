@@ -167,8 +167,11 @@ that has Wine running already.
 ## Limits
 
 - 32-bit programs do not run.
-- PowerShell 7 does nothing, and exits with code 0, when it has no console. Run it
-  on one, with `-t` or `Cmd.Terminal`.
+- The machine has the programs of Wine, such as `cmd`, `reg` and `robocopy`, and
+  none of the tools of a CI runner. Mount those that are needed: PowerShell 7,
+  Git for Windows, Python and Node.js run from their zip archives.
+- `powershell` is a stub of Wine's that does nothing and exits with code 0. Use
+  PowerShell 7, `pwsh.exe`.
 - Git for Windows refuses a repository in a mounted directory for its owner
   ("dubious ownership"). These variables (`-e`, or `Cmd.Env`) allow it:
   `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=safe.directory`, `GIT_CONFIG_VALUE_0=*`.
@@ -178,7 +181,7 @@ that has Wine running already.
 - On an `ARM64` machine, an x64 program's standard error begins with a line of
   FEX, which runs it.
 - `TEMP` and `TMP` cannot be set.
-- A program that is run without a console gets no Ctrl-C. On one (`-t`,
+- A program that is run without a terminal gets no Ctrl-C. On one (`-t`,
   `Cmd.Terminal`), an Enter or Ctrl-C counts only while the program reads its
   input.
 

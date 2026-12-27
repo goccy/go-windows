@@ -3,6 +3,7 @@
 #
 # Binaries for programs and plugins
 *.exe
+!/winlaunch/*/winlaunch.exe
 *.exe~
 *.dll
 *.so

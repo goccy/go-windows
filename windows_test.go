@@ -251,6 +251,38 @@ func testCmdTellsOutputAndExitCode(t *testing.T, machine windows.Architecture, a
 	}
 }
 
+// TestProgramHasConsoleAndPipes: PowerShell does nothing without the one, and
+// Node.js cannot write without the others.
+func TestProgramHasConsoleAndPipes(t *testing.T) { onEachMachine(t, testProgramHasConsoleAndPipes) }
+
+func testProgramHasConsoleAndPipes(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
+	for _, arch := range archs {
+		out, err := m.Command(program(arch), "streams").Output(t.Context())
+		if err != nil || string(out) != "console true\npipe true\npipe true\npipe true\n" {
+			t.Errorf("%s: %q, %v", arch, out, err)
+		}
+	}
+}
+
+// TestProgramLeavesAnotherRunning starts a server from a program that ends.
+func TestProgramLeavesAnotherRunning(t *testing.T) { onEachMachine(t, testProgramLeavesAnotherRunning) }
+
+func testProgramLeavesAnotherRunning(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
+	for i, arch := range archs {
+		address := fmt.Sprintf("127.0.0.1:%d", 8080+i)
+		if err := m.Command(program(arch), "leave", "serve", address).Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		if err := m.WaitFor(ctx, "tcp", address); err != nil {
+			t.Errorf("%s: %v", arch, err)
+		}
+	}
+}
+
 func TestCmdPipes(t *testing.T) { onEachMachine(t, testCmdPipes) }
 
 func testCmdPipes(t *testing.T, machine windows.Architecture, archs []string) {

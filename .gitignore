@@ -9,6 +9,9 @@
 *.so
 *.dylib
 
+# What GoReleaser builds
+/dist/
+
 # Test binary, built with `go test -c`
 *.test
 

@@ -37,8 +37,17 @@ binary with the package is about 210 MB.
 
 ## The command
 
+Each [release](https://github.com/goccy/go-windows/releases) has `gowindows` built
+for macOS and Linux on amd64 and arm64: archives, and deb, rpm and apk packages for
+Linux. GitHub's attestations say that the release workflow built them from the
+source of that version, which `gh attestation verify FILE --repo goccy/go-windows`
+verifies. Or build it, which takes some minutes:
+
 ```console
 $ go install github.com/goccy/go-windows/cmd/gowindows@latest
+```
+
+```console
 $ gowindows run app.exe arg
 $ gowindows run -t cmd
 $ gowindows run -v ~/data:D: -allow example.com:443 -p 8080:80 app.exe
@@ -53,7 +62,7 @@ The program's code is compiled to native code, for which the command maps
 executable memory. `-jit none` interprets it instead, many times slower. In the
 package the JIT is off unless `Config.CPU` turns it on.
 
-`gowindows run -h` lists the flags.
+`gowindows run -h` lists the flags, and `gowindows version` tells the version.
 
 ### Tests for Windows
 
@@ -170,8 +179,11 @@ that has Wine running already.
 - The machine has the programs of Wine, such as `cmd`, `reg` and `robocopy`, and
   none of the tools of a CI runner. Mount those that are needed: PowerShell 7,
   Git for Windows, Python and Node.js run from their zip archives.
-- `powershell` is a stub of Wine's that does nothing and exits with code 0. Use
-  PowerShell 7, `pwsh.exe`.
+- Some of Wine's programs are stubs that do nothing and exit with code 0, as if
+  they had succeeded: `powershell` (use PowerShell 7, `pwsh.exe`), `icacls`,
+  `dism` and `wevtutil` among them.
+- Permissions are not enforced: a program writes to and deletes a read-only file,
+  and reads one whose access list denies it.
 - Git for Windows refuses a repository in a mounted directory for its owner
   ("dubious ownership"). These variables (`-e`, or `Cmd.Env`) allow it:
   `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=safe.directory`, `GIT_CONFIG_VALUE_0=*`.

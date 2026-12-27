@@ -1,0 +1,74 @@
+---
+version: 2
+project_name: gowindows
+
+builds:
+  - main: ./cmd/gowindows
+    binary: gowindows
+    env:
+      - CGO_ENABLED=0
+      # The module builds on its own requirements, not a workspace.
+      - GOWORK=off
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version=v{{.Version}}
+    # The hosts of the README's Requirements.
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - name_template: >-
+      {{ .ProjectName }}_v{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    # The binary carries the kernel (GPL-2.0-only) and Wine
+    # (LGPL-2.1-or-later): their licenses, notices and the whereabouts of the
+    # source travel with it.
+    files:
+      - LICENSE
+      - README.md
+      - THIRD-PARTY.md
+      - licenses/**/*
+
+nfpms:
+  - file_name_template: >-
+      {{ .ProjectName }}_{{ .Version }}-1_{{ .Arch }}
+    homepage: https://github.com/goccy/go-windows
+    maintainer: goccy
+    description: Run Windows programs without Windows
+    license: MIT AND GPL-2.0-only AND LGPL-2.1-or-later
+    formats:
+      - deb
+      - rpm
+      - apk
+    bindir: /usr/bin
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/gowindows/LICENSE
+      - src: THIRD-PARTY.md
+        dst: /usr/share/doc/gowindows/THIRD-PARTY.md
+      - src: licenses
+        dst: /usr/share/doc/gowindows/licenses
+        type: tree
+
+# The source of the release, beside its binaries.
+source:
+  enabled: true
+  name_template: >-
+    {{ .ProjectName }}_v{{ .Version }}_source
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+
+release:
+  prerelease: auto

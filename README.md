@@ -1,34 +1,45 @@
 # go-windows
 
+[![PkgGoDev](https://pkg.go.dev/badge/github.com/goccy/go-windows)](https://pkg.go.dev/github.com/goccy/go-windows)
+[![CI](https://github.com/goccy/go-windows/actions/workflows/ci.yml/badge.svg)](https://github.com/goccy/go-windows/actions/workflows/ci.yml)
+
 Runs 64-bit Windows programs, for arm64 and x64, inside a Go process: no
 Windows, no Wine or Docker to install, no root, no cgo.
 
 The programs run in [Wine](https://www.winehq.org), embedded by
 [go-wine-bundle](https://github.com/goccy/go-wine-bundle), on the Linux kernel
-of [go-linux](https://github.com/goccy/go-linux), translated to Go. They see
-nothing of the host but what the `Config` gives them.
+of [go-linux](https://github.com/goccy/go-linux), translated to Go.
 
-## Tests for Windows, without Windows
+## Features
 
-```console
-$ go install github.com/goccy/go-windows/cmd/gowindows@latest
-$ GOOS=windows go test -exec "gowindows run -dir $PWD" ./...
-```
+- **One binary.** Wine and the kernel are in the program that imports the
+  package. Nothing is installed, downloaded or unpacked where it runs.
+- **Windows tests on Linux and macOS.** `go test -exec` runs the tests of a Go
+  module as Windows programs.
+- **Closed by default.** A program sees nothing of the host but what the
+  `Config` grants: directories as drives, hosts it may reach, ports to publish.
+- **The shape of os/exec.** `Machine.Command` returns a `Cmd` with `Run`,
+  `Output`, `StdinPipe` and the others.
+- **Snapshots.** A machine is saved with Wine running and restored any number of
+  times.
 
-`-dir` is what the tests see of the computer: here the module, so that they find
-their `testdata`. `GOARCH` may be `arm64` or `amd64`. For tests that compute
-much, `-jit basicblock` compiles their code to native code (amd64 and arm64
-Linux and macOS hosts).
+It is Wine, not Windows: what passes here is not certain to pass on Windows, nor
+the other way round.
 
-With `-cover`, set `GOTMPDIR` to a directory below `-dir`: the tests write their
-coverage there.
+## Requirements
 
-What passes in Wine is not certain to pass in Windows, nor the other way round.
+A Linux or macOS host, amd64 or arm64, and Go 1.25.12 or later to build. CI tests
+Linux on both and macOS on arm64. The package builds on other systems too, but is
+not tested there, and has no JIT.
+
+A machine has 1 GiB of memory by default, which the host commits as it is used. A
+binary with the package is about 210 MB.
 
 ## The command
 
 ```console
-$ gowindows run app.exe arg
+$ go install github.com/goccy/go-windows/cmd/gowindows@latest
+$ gowindows run -jit basicblock app.exe arg
 $ gowindows run -t cmd
 $ gowindows run -v ~/data:D: -allow example.com:443 -p 8080:80 app.exe
 ```
@@ -36,25 +47,40 @@ $ gowindows run -v ~/data:D: -allow example.com:443 -p 8080:80 app.exe
 The program has the command's standard input, output and error, and its exit code
 is the command's. It sees the files below `-dir`, by default the working
 directory, on drive `W:` under the paths they have on the host. A program that is
-not below it sees its own directory too, read-only. `gowindows run -h` lists the
-flags.
+not below it sees its own directory too, read-only.
 
-## The machine's processor
+`-jit basicblock` compiles the program's code to native code, for which it maps
+executable memory into the process. It is off by default; without it programs
+compute many times slower.
 
-Two builds of Wine are embedded, and a machine has one of them, on any host:
+`gowindows run -h` lists the flags.
 
-| `Config.Architecture`, `-arch` | runs programs for | code for x64 is run by |
-|---|---|---|
-| `ARM64`, `arm64` (the default) | arm64 and x64 | FEX, an emulator in the machine |
-| `AMD64`, `amd64` | x64 | go-linux itself |
+### Tests for Windows
 
-With `BasicBlockJIT`, x64 programs that run much code start faster on `AMD64`:
-PowerShell 7 took 5.5 seconds instead of 17 (Apple M5). Small ones take about as
-long on either. Without it, x64 programs are slower on `AMD64`. So the command
-takes `amd64` when it is given an x64 program of the host and `-jit basicblock`,
-and `arm64` otherwise. Use `-arch arm64` for an x64 program that starts programs
-for arm64, and `-arch amd64` for one that is named by its path in the machine
-(`-v ~/tools:T: 'T:\app.exe'`).
+```console
+$ GOOS=windows go test -exec "gowindows run -dir $PWD -jit basicblock" ./...
+```
+
+`-dir` is what the tests see of the computer: here the module, so that they find
+their `testdata`. `GOARCH` may be `arm64` or `amd64`. With `-cover`, set
+`GOTMPDIR` to a directory below `-dir`: the tests write their coverage there.
+
+In GitHub Actions, on a Linux runner:
+
+```yaml
+jobs:
+  test-windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go install github.com/goccy/go-windows/cmd/gowindows@latest
+      - run: go test -exec "gowindows run -dir $PWD -jit basicblock" ./...
+        env:
+          GOOS: windows
+```
 
 ## The package
 
@@ -106,13 +132,46 @@ does not have is
 - `Programs`, Go functions as programs of the guest: a Windows program cannot
   wait for the end of one.
 
-The first program of a machine takes one to two seconds to start, with Wine; the
-next ones a fraction of a second. A `Snapshot` taken after the first program has
-run restores a machine that has Wine running already.
+## The machine's processor
+
+Two builds of Wine are embedded, and a machine has one of them, on any host:
+
+| `Config.Architecture`, `-arch` | runs programs for | code for x64 is run by |
+|---|---|---|
+| `ARM64`, `arm64` (the default) | arm64 and x64 | FEX, an emulator in the machine |
+| `AMD64`, `amd64` | x64 | go-linux itself |
+
+With `BasicBlockJIT`, x64 programs that run much code start faster on `AMD64`.
+Without it, x64 programs are slower there. So the command takes `amd64` when it
+is given an x64 program of the host and `-jit basicblock`, and `arm64` otherwise.
+Use `-arch arm64` for an x64 program that starts programs for arm64, and
+`-arch amd64` for one that is named by its path in the machine
+(`-v ~/tools:T: 'T:\app.exe'`).
+
+## Speed
+
+Whole `gowindows run -jit basicblock` commands with x64 programs, from the start
+of the machine to its end, on an Apple M5:
+
+| | `-arch arm64` | `-arch amd64` |
+|---|---:|---:|
+| `cmd /c ver` | 1.4 s | 1.7 s |
+| `git --version` | 1.8 s | 1.8 s |
+| Git Bash, ten commands | 5.2 s | 3.4 s |
+| PowerShell 7, `-Command 1` | 17.3 s | 5.5 s |
+
+Most of a short command is the start of Wine, which only the first program of a
+machine waits for. A `Snapshot` taken after a program has run restores a machine
+that has Wine running already.
 
 ## Limits
 
 - 32-bit programs do not run.
+- PowerShell 7 does nothing, and exits with code 0, when it has no console. Run it
+  on one, with `-t` or `Cmd.Terminal`.
+- Git for Windows refuses a repository in a mounted directory for its owner
+  ("dubious ownership"). These variables (`-e`, or `Cmd.Env`) allow it:
+  `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=safe.directory`, `GIT_CONFIG_VALUE_0=*`.
 - Nothing is shown and no sound is played. Programs can make windows, get their
   messages and draw into bitmaps.
 - An exit code has 8 bits: of `0xC0000005`, 5 is told.
@@ -125,8 +184,15 @@ run restores a machine that has Wine running already.
 
 ## License
 
-The code of this repository is under the [MIT license](LICENSE). Programs that
-import it carry Wine and other software under their own licenses, among them the
-LGPL: see
-[THIRD-PARTY.md of go-wine-bundle](https://github.com/goccy/go-wine-bundle/blob/main/THIRD-PARTY.md)
-and [of go-linux](https://github.com/goccy/go-linux/blob/main/THIRD-PARTY.md).
+The code of this repository is under the [MIT license](LICENSE). What a program
+built with it carries besides is not:
+
+- the Linux kernel of go-linux, translated to Go, under the GPL-2.0;
+- Wine and the libraries it needs, under the LGPL and other licenses.
+
+Running such a program yourself, in CI or on a server, is not distributing it.
+**If you give the binary to others**, the conditions of these licenses apply,
+which include offering the source, and the GPL-2.0 may bind the rest of the
+binary too. [THIRD-PARTY.md](THIRD-PARTY.md) tells what is in it and where the
+source is. This section explains and is not legal advice; the license texts
+decide.

@@ -164,10 +164,10 @@ func TestRunTakesTheMachineOfTheProgram(t *testing.T) {
 		fails bool
 		fex   bool
 	}{
-		{[]string{"-jit", "basicblock"}, "arm64", false, false},
-		{[]string{"-jit", "basicblock"}, "amd64", false, false},
-		{nil, "amd64", false, true},
-		{[]string{"-jit", "basicblock", "-arch", "arm64"}, "amd64", false, true},
+		{nil, "arm64", false, false},
+		{nil, "amd64", false, !hostHasBasicBlockJIT},
+		{[]string{"-jit", "none"}, "amd64", false, true},
+		{[]string{"-arch", "arm64"}, "amd64", false, true},
 		{[]string{"-arch", "amd64"}, "arm64", true, false},
 		{[]string{"-arch", "386"}, "amd64", true, false},
 	} {

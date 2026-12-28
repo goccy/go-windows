@@ -525,6 +525,81 @@ func testCopyArchives(t *testing.T, machine windows.Architecture, archs []string
 	}
 }
 
+// What is made from outside is the programs' to change.
+func TestProgramsChangeWhatWasMadeForThem(t *testing.T) {
+	onEachMachine(t, testProgramsChangeWhatWasMadeForThem)
+}
+
+func testProgramsChangeWhatWasMadeForThem(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{Mounts: []windows.Mount{hostDir(t, `C:\way\to\ro`, t.TempDir(), true)}})
+	fsys, err := m.FS(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := fsys.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := fsys.Mkdir("c:/made", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsys.WriteFile("c:/made/file", []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// An archive of another user, which leaves the directory of its file out.
+	var archive bytes.Buffer
+	w := tar.NewWriter(&archive)
+	if err := w.WriteHeader(&tar.Header{Name: "in/file", Mode: 0o644, Uid: 501, Gid: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CopyTo(t.Context(), `C:\copied\to`, &archive); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		`C:\made\file`, `C:\made\new`, `C:\copied\new`, `C:\copied\to\new`, `C:\copied\to\in\file`, `C:\copied\to\in\new`,
+		`C:\way\new`, `C:\way\to\new`,
+	} {
+		if out, err := m.Command(program(archs[0]), "write", path, "two").CombinedOutput(t.Context()); err != nil {
+			t.Errorf("%v: %s", err, out)
+		}
+	}
+	if data, err := fsys.ReadFile("c:/made/file"); err != nil || string(data) != "two" {
+		t.Errorf("read %q, %v", data, err)
+	}
+}
+
+func TestProgramIsRefusedReadOnlyFiles(t *testing.T) {
+	onEachMachine(t, testProgramIsRefusedReadOnlyFiles)
+}
+
+func testProgramIsRefusedReadOnlyFiles(t *testing.T, machine windows.Architecture, archs []string) {
+	m := newMachine(t, machine, windows.Config{})
+	fsys, err := m.FS(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := fsys.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := fsys.WriteFile("c:/file", []byte("one"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	for _, arch := range archs {
+		if err := m.Command(program(arch), "write", `C:\file`, "two").Run(t.Context()); err == nil {
+			t.Errorf("%s: a read-only file was written", arch)
+		}
+	}
+	if data, err := fsys.ReadFile("c:/file"); err != nil || string(data) != "one" {
+		t.Errorf("read %q, %v", data, err)
+	}
+}
+
 func TestNetwork(t *testing.T) { onEachMachine(t, testNetwork) }
 
 func testNetwork(t *testing.T, machine windows.Architecture, archs []string) {
@@ -559,7 +634,8 @@ func TestPublish(t *testing.T) { onEachMachine(t, testPublish) }
 func testPublish(t *testing.T, machine windows.Architecture, archs []string) {
 	m := newMachine(t, machine, windows.Config{})
 	for i, arch := range archs {
-		address := fmt.Sprintf("127.0.0.1:%d", 8080+i)
+		// Below 1024, where Linux by default lets only root listen.
+		address := fmt.Sprintf("127.0.0.1:%d", 80+i)
 		cmd := m.Command(program(arch), "serve", address)
 		if err := cmd.Start(t.Context()); err != nil {
 			t.Fatal(err)

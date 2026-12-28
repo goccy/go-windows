@@ -19,8 +19,13 @@ import (
 // "c:/windows/system32". The root (".") has the drives. As in Windows, the case
 // of a name does not matter. Its methods may be called from several goroutines
 // at once.
+//
+// It is not refused what a file's attributes and access list deny the programs.
+// What it makes belongs to the user they run as, which takes a few milliseconds
+// for each new file or directory: CopyTo is faster for many.
 type FS struct {
 	fs *linux.FS
+	m  *Machine
 }
 
 // FS opens the machine's file system. Close it when it is not needed any more.
@@ -29,7 +34,7 @@ func (m *Machine) FS(ctx context.Context) (*FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &FS{fsys}, nil
+	return &FS{fsys, m}, nil
 }
 
 // Close closes the FS. Files it opened stop working.
@@ -177,7 +182,17 @@ func (f *FS) WriteFile(name string, data []byte, perm fs.FileMode) error {
 	if err != nil {
 		return err
 	}
-	return asNamed(f.fs.WriteFile(guest, data, perm), name)
+	return asNamed(f.making(guest, func() error { return f.fs.WriteFile(guest, data, perm) }), name)
+}
+
+// making makes a file, and gives it to the programs' user if it is new.
+func (f *FS) making(guest string, makes func() error) error {
+	_, err := f.fs.Stat(guest)
+	isNew := errors.Is(err, fs.ErrNotExist)
+	if err := makes(); err != nil || !isNew || strings.HasPrefix(guest, winPath{drive: 'z'}.guestName()) {
+		return err
+	}
+	return f.m.own(context.Background(), []string{"/" + guest})
 }
 
 // Mkdir makes a directory.
@@ -186,7 +201,7 @@ func (f *FS) Mkdir(name string, perm fs.FileMode) error {
 	if err != nil {
 		return err
 	}
-	return asNamed(f.fs.Mkdir(guest, perm), name)
+	return asNamed(f.making(guest, func() error { return f.fs.Mkdir(guest, perm) }), name)
 }
 
 // Remove removes a file or an empty directory.

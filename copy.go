@@ -12,13 +12,32 @@ import (
 type CopyError = linux.CopyError
 
 // CopyTo unpacks a tar archive into a directory of the machine, an absolute
-// Windows path, which is made if it is missing.
+// Windows path, which is made if it is missing. The files belong to the user the
+// programs run as, whatever owners the archive has for them.
 func (m *Machine) CopyTo(ctx context.Context, dir string, archive io.Reader) error {
-	guest, err := m.guestPath(ctx, dir)
+	var made []string
+	owned := false
+	guest, err := m.locate(ctx, dir, func(p winPath, fsys *linux.FS) (err error) {
+		owned = p.isOwned()
+		made, err = p.missing(fsys)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	return copyOf(m.vm.CopyTo(ctx, guest, archive), dir)
+	if !owned {
+		return copyOf(m.vm.CopyTo(ctx, guest, archive), dir)
+	}
+	// The archive's names are read as it goes by.
+	names := make(chan []string, 1)
+	r, w := io.Pipe()
+	go func() {
+		names <- archived(guest, r)
+		io.Copy(io.Discard, r) //nolint:errcheck // a pipe's end is no failure
+	}()
+	err = copyOf(m.vm.CopyTo(ctx, guest, io.TeeReader(archive, w)), dir)
+	w.Close() //nolint:errcheck // it is always nil
+	return errors.Join(err, m.own(ctx, append(made, <-names...)))
 }
 
 // CopyFrom writes a file of the machine, or a directory with all that is in it,

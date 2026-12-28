@@ -168,9 +168,10 @@ func (i image) Config() linux.ImageConfig {
 	return linux.ImageConfig{
 		Architecture: i.architecture,
 		Env: []string{
-			"PATH=/usr/bin", "HOME=/root", "LANG=C.UTF-8", "WINEPREFIX=/wine", "WINEDEBUG=-all",
+			"PATH=/usr/bin", "HOME=/home/user", "LANG=C.UTF-8", "WINEPREFIX=/wine", "WINEDEBUG=-all",
 		},
 		WorkingDir: "/wine/drive_c",
+		User:       user,
 	}
 }
 
@@ -241,9 +242,10 @@ func (c Config) linuxConfig() (linux.Config, error) {
 			ExecTimeout:        c.Limits.ExecTimeout,
 			MaxExecOutputBytes: c.Limits.MaxExecOutputBytes,
 		},
-		Mounts: []linux.Mount{{Path: launcherDir, FS: launcherFS, ReadOnly: true}},
-		CPU:    linux.CPUConfig{JIT: c.CPU.JIT, CodeMemoryBytes: c.CPU.CodeMemoryBytes, Count: 1},
-		System: c.System,
+		Mounts:   []linux.Mount{{Path: launcherDir, FS: launcherFS, ReadOnly: true}},
+		Programs: []linux.Program{owner},
+		CPU:      linux.CPUConfig{JIT: c.CPU.JIT, CodeMemoryBytes: c.CPU.CodeMemoryBytes, Count: 1},
+		System:   c.System,
 	}
 	if architecture == ARM64 {
 		config.Mounts = append(config.Mounts, linux.Mount{Path: "/usr/local/share", FS: share, ReadOnly: true})
@@ -286,10 +288,43 @@ func New(config Config) (*Machine, error) {
 
 func newMachine(vm *linux.Machine, config Config) (*Machine, error) {
 	m := &Machine{vm: vm, config: config}
-	if err := m.mountsAreSpelledAsTheirDirectories(); err != nil {
+	if err := m.setUp(context.Background()); err != nil {
 		return nil, errors.Join(err, vm.Close())
 	}
 	return m, nil
+}
+
+// setUp makes the machine what the programs' user needs.
+func (m *Machine) setUp(ctx context.Context) error {
+	var mounts []winPath
+	for _, mount := range m.config.Mounts {
+		p, err := parsePath(mount.Path)
+		if err != nil {
+			return err
+		}
+		mounts = append(mounts, p)
+	}
+	fsys, err := m.vm.FS(ctx)
+	if err != nil {
+		return err
+	}
+	// On Windows, any user may listen on the ports below 1024.
+	err = fsys.WriteFile("proc/sys/net/ipv4/ip_unprivileged_port_start", []byte("0"), 0o644)
+	if err == nil {
+		err = mountsAreSpelledAsTheirDirectories(fsys, mounts)
+	}
+	if err := errors.Join(err, fsys.Close()); err != nil {
+		return err
+	}
+	var ways []string
+	for _, p := range mounts {
+		if p.isOwned() {
+			for i := range p.names {
+				ways = append(ways, winPath{p.drive, p.names[:i]}.guest())
+			}
+		}
+	}
+	return m.own(ctx, ways)
 }
 
 // Close stops the machine and its programs.

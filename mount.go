@@ -1,8 +1,6 @@
 package windows
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
@@ -40,37 +38,20 @@ func OpenHostDir(path string) (*HostDir, error) { return linux.OpenHostDir(path)
 // directory of the machine that is spelled another way there: Linux made the
 // mount in a new directory beside it (`C:\Users` beside `C:\users`), and which
 // of the two a program gets is not told.
-func (m *Machine) mountsAreSpelledAsTheirDirectories() error {
-	var paths []winPath
-	for _, mount := range m.config.Mounts {
-		p, err := parsePath(mount.Path)
-		if err != nil {
-			return err
-		}
-		if len(p.names) > 0 {
-			paths = append(paths, p)
-		}
-	}
-	if len(paths) == 0 {
-		return nil
-	}
-	fsys, err := m.vm.FS(context.Background())
-	if err != nil {
-		return err
-	}
-	for _, p := range paths {
+func mountsAreSpelledAsTheirDirectories(fsys *linux.FS, mounts []winPath) error {
+	for _, p := range mounts {
 		for i, name := range p.names {
 			in := winPath{p.drive, p.names[:i]}
-			entries, readErr := fsys.ReadDir(in.guestName())
-			if readErr != nil {
-				return errors.Join(readErr, fsys.Close())
+			entries, err := fsys.ReadDir(in.guestName())
+			if err != nil {
+				return err
 			}
 			for _, e := range entries {
 				if e.Name() != name && strings.EqualFold(e.Name(), name) {
-					return errors.Join(fmt.Errorf("windows: Mount: %s: %s has a %q, which has to be spelled so", p, in, e.Name()), fsys.Close())
+					return fmt.Errorf("windows: Mount: %s: %s has a %q, which has to be spelled so", p, in, e.Name())
 				}
 			}
 		}
 	}
-	return fsys.Close()
+	return nil
 }

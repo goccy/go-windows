@@ -134,7 +134,9 @@ does not have is
 
 - the choice of an image and what belongs to it (`Entrypoint`, health checks):
   the image is always an embedded Wine;
-- the choice of a user: the programs run as the one the `C:` drive belongs to;
+- the choice of a user: the programs run as `user`, whom the `C:` drive and the
+  files of mounts belong to. Windows programs see an administrator whose token is
+  not elevated;
 - more than one processor: threads that take turns on one are what gives x64
   programs the memory order they expect. Several machines run at once on several
   processors of the host;
@@ -182,11 +184,6 @@ that has Wine running already.
 - Some of Wine's programs are stubs that do nothing and exit with code 0, as if
   they had succeeded: `powershell` (use PowerShell 7, `pwsh.exe`), `icacls`,
   `dism` and `wevtutil` among them.
-- Permissions are not enforced: a program writes to and deletes a read-only file,
-  and reads one whose access list denies it.
-- Git for Windows refuses a repository in a mounted directory for its owner
-  ("dubious ownership"). These variables (`-e`, or `Cmd.Env`) allow it:
-  `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=safe.directory`, `GIT_CONFIG_VALUE_0=*`.
 - Nothing is shown and no sound is played. Programs can make windows, get their
   messages and draw into bitmaps.
 - An exit code has 8 bits: of `0xC0000005`, 5 is told.
